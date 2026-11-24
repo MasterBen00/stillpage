@@ -50,6 +50,10 @@ Rebuild after UI changes, or run `npm run dev` for the Vite UI with hot reload. 
 
 ## Deploy
 
+Cloudflare Workers Builds is connected to `MasterBen00/stillpage`. Pushes to `master` build from the repository root with `npm run build` and deploy with `npx wrangler deploy`; other branches get preview builds. Apply new D1 migrations before pushing them with `npm run db:migrate:remote`.
+
+First-time setup (already done):
+
 1. `npx wrangler r2 bucket create stillpage-images`
 2. `npm run db:migrate:remote`
 3. `npm run deploy`, or connect the repository to Cloudflare Workers Builds the same way as Stillnote.
