@@ -2,13 +2,16 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronRight, Copy, Download, FileText, Globe2, ImagePlus, Link2, MoreHorizontal, RotateCcw, Smile, Star, Table2, Trash2 } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
-import { api } from './api'
+import { api, ApiError } from './api'
 import { coverStyle, emojis, gradients } from './covers'
 import DatabaseView from './database/DatabaseView.vue'
 import PropertyCell from './database/PropertyCell.vue'
 import TypeIcon from './database/TypeIcon.vue'
 import { normalize } from './database/db'
 import { useDatabase } from './database/useDatabase'
+import { bodyConflictAction, createDraftJournal, draftChangeEvent, recoverDraftAsCopy } from './draft-recovery'
+import type { BodyEdit, Draft } from './draft-recovery'
+import DraftRecovery from './DraftRecovery.vue'
 import Editor from './editor/Editor.vue'
 import { download, toMarkdown } from './markdown'
 import Popover from './Popover.vue'
@@ -21,6 +24,56 @@ import { expand } from './tree'
 import type { JSONContent } from './types'
 
 const props = defineProps<{ id: string }>()
+// The workspace keys the route view, so each editor owns one page and account.
+const pageId = props.id
+const accountId = store.user?.id
+const signedIn = () => accountId !== undefined && store.user?.id === accountId
+let disposed = false
+const active = () => !disposed && signedIn()
+const storage = (() => {
+  try { return window.localStorage } catch { return undefined }
+})()
+const journal = accountId ? createDraftJournal(accountId, pageId, storage) : null
+const recoveryDrafts = ref<Draft[]>([])
+const recoveryDismissed = ref(false)
+const copying = ref<string | null>(null)
+const recoveryError = ref('')
+const draftIsVolatile = ref(false)
+let liveDraftId: string | null = null
+
+function refreshDrafts() {
+  if (!active()) return
+  recoveryDrafts.value = journal?.list().filter(draft => draft.id !== liveDraftId) ?? []
+  draftIsVolatile.value = recoveryDrafts.value.some(draft => journal?.inMemory(draft.id)) ||
+    (liveDraftId !== null && journal?.inMemory(liveDraftId) === true)
+}
+
+async function keepDraft(draft: Draft) {
+  if (!active() || copying.value !== null) return
+  copying.value = draft.id
+  recoveryError.value = ''
+  try {
+    const copy = await recoverDraftAsCopy(draft, {
+      create: input => api.create(input),
+      find: id => {
+        if (!signedIn()) throw new Error('The signed-in account changed.')
+        return api.page(id)
+      },
+    })
+    journal?.remove(draft.id)
+    window.dispatchEvent(new Event(draftChangeEvent))
+    if (!signedIn()) return
+    store.pages[copy.id] = copy
+    if (!active()) return
+    notify('Draft saved as a private page.')
+    void router.push('/' + copy.id)
+  } catch (error) {
+    if (active()) recoveryError.value = errorMessage(error)
+  } finally {
+    copying.value = null
+  }
+}
+
 const router = useRouter()
 const meta = computed(() => store.pages[props.id])
 const content = ref<JSONContent | null>(null)
@@ -45,12 +98,19 @@ const publicUrl = computed(() => meta.value?.public_id ? location.origin + '/p/'
 
 // ---------- loading ----------
 let base = '' // the body as the server last confirmed it
+let baseVersion: number | undefined
 async function load() {
   loadError.value = ''
   try {
-    const page = await api.page(props.id)
+    const page = await api.page(pageId)
+    if (!active()) return
     content.value = page.content
     base = JSON.stringify(page.content)
+    baseVersion = page.version
+    for (const draft of journal?.list() ?? []) {
+      if (draft.id !== liveDraftId && JSON.stringify(draft.body.content) === base) journal?.remove(draft.id)
+    }
+    refreshDrafts()
     const { content: _c, ...rest } = page
     store.pages[props.id] = { ...rest, title: store.pages[props.id]?.title ?? rest.title }
     title.value = store.pages[props.id]!.title
@@ -58,10 +118,14 @@ async function load() {
     expand(ancestors(props.id).map(a => a.id))
     if (!page.title && page.kind === 'page') void nextTick(() => titleEl.value?.focus())
   } catch (error) {
-    loadError.value = errorMessage(error)
+    if (active()) loadError.value = errorMessage(error)
   }
 }
-onMounted(() => { if (meta.value) void load() })
+onMounted(() => {
+  refreshDrafts()
+  window.addEventListener(draftChangeEvent, refreshDrafts)
+  if (meta.value) void load()
+})
 watch(() => meta.value?.title, value => { if (value !== undefined && document.activeElement !== titleEl.value) title.value = value })
 watch(title, () => void nextTick(resizeTitle))
 onMounted(() => void nextTick(resizeTitle))
@@ -83,49 +147,100 @@ function onTitle() {
 function saveTitle() {
   clearTimeout(titleTimer)
   titleTimer = undefined
-  void patchPage(props.id, { title: title.value }, { quiet: true }).catch(() => notify('Could not save the title.'))
+  if (signedIn()) void patchPage(pageId, { title: title.value }, { quiet: true }).catch(() => {
+    if (active()) notify('Could not save the title.')
+  })
 }
 
-let pending: { content: JSONContent; plain: string; links: string[] } | null = null
+let pending: Draft | null = null
+let savingBody = false
 let bodyTimer: ReturnType<typeof setTimeout> | undefined
-function onChange(payload: { content: JSONContent; plain: string; links: string[] }) {
-  pending = payload
+function onChange(body: BodyEdit) {
+  if (!active()) return
+  const draft = { id: crypto.randomUUID(), title: title.value, body }
+  const previousDraftId = liveDraftId
+  liveDraftId = draft.id
+  pending = draft
+  const volatile = journal?.write(draft, previousDraftId ?? undefined) === false
+  draftIsVolatile.value = volatile || recoveryDrafts.value.some(item => journal?.inMemory(item.id))
   dirty.value = true
-  if (meta.value) meta.value.links = payload.links
+  if (meta.value) meta.value.links = body.links
   clearTimeout(bodyTimer)
   bodyTimer = setTimeout(() => void saveBody(), 700)
 }
-async function saveBody(retry = true): Promise<void> {
+async function saveBody() {
+  if (savingBody || !signedIn() || baseVersion === undefined) return
   clearTimeout(bodyTimer)
-  const payload = pending
-  if (!payload) return
+  const draft = pending
+  if (!draft) return
   pending = null
-  dirty.value = false
+  savingBody = true
+  let retryDelay = 0
   try {
-    const result = await saveContent(props.id, payload)
-    if (result.status === 'saved') { base = JSON.stringify(payload.content); return }
-    // Someone changed page metadata elsewhere but not the body: our text is still current, so resend.
-    if (retry && JSON.stringify(result.page.content) === base) {
-      pending = pending ?? payload
-      return saveBody(false)
+    let result = await saveContent(pageId, draft.body, baseVersion)
+    if (!signedIn()) return
+    if (result.status === 'conflict' && bodyConflictAction(base, result.page.content, draft.body.content) === 'retry') {
+      baseVersion = result.page.version
+      result = await saveContent(pageId, draft.body, baseVersion)
+      if (!signedIn()) return
     }
-    base = JSON.stringify(result.page.content)
-    content.value = result.page.content
-    editor.value?.setContent(result.page.content)
-    notify('This page was edited somewhere else. Showing the latest version.')
+    baseVersion = result.page.version
+    if (result.status === 'saved' || bodyConflictAction(base, result.page.content, draft.body.content) === 'saved') {
+      base = JSON.stringify(draft.body.content)
+      if (liveDraftId === draft.id) {
+        journal?.remove(draft.id)
+        liveDraftId = null
+      }
+    } else {
+      // Keep typing done during the request. Another tab may have cleaned up its journal entry.
+      journal?.write(pending ?? draft)
+      pending = null
+      liveDraftId = null
+      base = JSON.stringify(result.page.content)
+      if (active()) {
+        content.value = result.page.content
+        editor.value?.setContent(result.page.content)
+        recoveryDismissed.value = false
+      }
+    }
+    window.dispatchEvent(new Event(draftChangeEvent))
   } catch (error) {
-    pending = pending ?? payload
-    notify(errorMessage(error))
-    bodyTimer = setTimeout(() => void saveBody(), 5000)
+    if (error instanceof ApiError && error.status === 404) {
+      journal?.write(pending ?? draft)
+      pending = null
+      liveDraftId = null
+      if (active()) {
+        loadError.value = error.message
+        recoveryDismissed.value = false
+      }
+      window.dispatchEvent(new Event(draftChangeEvent))
+    } else {
+      pending = pending ?? draft
+      retryDelay = 5000
+      if (active()) notify(errorMessage(error))
+    }
+  } finally {
+    savingBody = false
+    dirty.value = pending !== null
+    if (pending && signedIn()) {
+      clearTimeout(bodyTimer)
+      if (!disposed) bodyTimer = setTimeout(() => void saveBody(), retryDelay)
+      else if (!retryDelay) void saveBody()
+    }
   }
 }
 function flush() {
   if (titleTimer) saveTitle()
   if (pending) void saveBody()
 }
-onBeforeUnmount(flush)
 window.addEventListener('pagehide', flush)
-onBeforeUnmount(() => window.removeEventListener('pagehide', flush))
+onBeforeUnmount(() => {
+  clearTimeout(bodyTimer)
+  flush()
+  disposed = true
+  window.removeEventListener('pagehide', flush)
+  window.removeEventListener(draftChangeEvent, refreshDrafts)
+})
 
 // ---------- header actions ----------
 function toggle(kind: 'icon' | 'cover' | 'share' | 'more', event: MouseEvent) {
@@ -193,6 +308,8 @@ async function deleteForever() {
   <div v-if="!meta" class="home">
     <h1>Page not found</h1>
     <p class="sub">It may have been deleted, or it belongs to another account.</p>
+    <DraftRecovery :drafts="recoveryDrafts" :dismissed="recoveryDismissed" :copying="copying" :error="recoveryError" :volatile="draftIsVolatile"
+      @toggle="recoveryDismissed = !recoveryDismissed" @copy="keepDraft" />
     <div class="home-actions"><RouterLink to="/" class="btn">Go home</RouterLink></div>
   </div>
 
@@ -238,6 +355,9 @@ async function deleteForever() {
           :placeholder="meta.kind === 'database' ? 'Untitled database' : 'Untitled'" maxlength="500"
           @input="onTitle" @blur="titleTimer && saveTitle()" @keydown.enter.prevent="editor?.focusStart()"></textarea>
       </header>
+
+      <DraftRecovery :drafts="recoveryDrafts" :dismissed="recoveryDismissed" :copying="copying" :error="recoveryError" :volatile="draftIsVolatile" :showing-saved="!loadError"
+        @toggle="recoveryDismissed = !recoveryDismissed" @copy="keepDraft" />
 
       <section v-if="isRow && rowProperties.length" class="props" aria-label="Properties">
         <div v-for="property in rowProperties" :key="property.id" class="prop-row">

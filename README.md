@@ -37,7 +37,7 @@ Rebuild after UI changes, or run `npm run dev` for the Vite UI with hot reload. 
 
 - `worker/` holds the API: `auth.ts` (shared with Stillnote, plus a Stillpage cookie), `pages.ts` (pages, databases, rows, publish, search) and `images.ts` (R2 uploads).
 - Every page, database and database row is one row in `stillpage_pages`. A row is a page whose parent is a database, and its property values are in `props`. A database keeps its properties and views in `schema`.
-- Body edits carry the version they're based on. If another tab or device saved newer text, the server returns `409` with the latest copy and the editor switches to it instead of overwriting it.
+- Body edits carry the version they're based on. If another tab or device saved newer text, the editor opens the saved version and offers **Keep as a copy** for your unsaved draft. Drafts are available in the same browser and account after a reload. The copy is a new private page.
 - `src/editor/` holds the Tiptap setup: slash menu, page links, callouts and the drag handle.
 - `src/database/` holds the views. `db.ts` has the filter, sort and type-conversion logic, which is unit-tested.
 

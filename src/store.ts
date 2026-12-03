@@ -106,12 +106,14 @@ async function tracked<T>(task: () => Promise<T>): Promise<T> {
 }
 
 export function patchPage(id: string, patch: Partial<PageMeta> & Record<string, unknown>, options: { quiet?: boolean } = {}) {
+  const account = store.user?.id
   const page = store.pages[id]
   if (page) Object.assign(page, Object.fromEntries(Object.entries(patch).filter(([key]) => key in page && key !== 'version')))
   return enqueue(id, () => tracked(async () => {
+    if (!account || store.user?.id !== account) throw new Error('The signed-in account changed.')
     try {
       const saved = await api.update(id, patch)
-      store.pages[id] = saved
+      if (store.user?.id === account) store.pages[id] = saved
       return saved
     } catch (error) {
       if (!options.quiet) notify(errorMessage(error))
@@ -123,17 +125,19 @@ export function patchPage(id: string, patch: Partial<PageMeta> & Record<string, 
 export type SaveResult = { status: 'saved'; page: PageMeta } | { status: 'conflict'; page: FullPage }
 
 /** Saves body edits based on a known version; a 409 hands back the newer copy. */
-export function saveContent(id: string, patch: Record<string, unknown>): Promise<SaveResult> {
+export function saveContent(id: string, patch: Record<string, unknown>, version?: number): Promise<SaveResult> {
+  const account = store.user?.id
   return enqueue(id, () => tracked(async () => {
+    if (!account || store.user?.id !== account) throw new Error('The signed-in account changed.')
     try {
-      const saved = await api.update(id, { ...patch, version: store.pages[id]?.version })
-      store.pages[id] = saved
+      const saved = await api.update(id, { ...patch, version: version ?? store.pages[id]?.version })
+      if (store.user?.id === account) store.pages[id] = saved
       return { status: 'saved' as const, page: saved }
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         const page = (error.data as { page: FullPage }).page
         const { content: _content, ...meta } = page
-        store.pages[id] = meta
+        if (store.user?.id === account) store.pages[id] = meta
         return { status: 'conflict' as const, page }
       }
       throw error

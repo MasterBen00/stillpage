@@ -272,6 +272,10 @@ a { color: inherit; }
 .backlink { display: inline-flex; align-items: center; gap: 6px; margin: 0 6px 6px 0; padding: 4px 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); text-decoration: none; font-size: .87rem; }
 .backlink:hover { color: var(--text); border-color: var(--edge); background: var(--selected); }
 .trash-banner { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 9px 16px; background: #ef444426; color: var(--text); font-size: .88rem; }
+.draft-recovery { margin: 16px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; font-size: .88rem; }
+.draft-recovery p { margin: 0 0 8px; }
+.draft-recovery .auth-error { margin: 8px 0 0; }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* row properties */
 .props { display: grid; gap: 2px; margin: 18px 0 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
