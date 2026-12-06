@@ -14,6 +14,7 @@ export function createDraftJournal(accountId: string, pageId: string, storage?: 
     try { storage?.removeItem(key) } catch { /* The copy can be recovered again under the same id. */ }
   }
   return {
+    ownsKey(key: string | null) { return key === null || key.startsWith(prefix) },
     inMemory(id: string) { return memoryDrafts.has(prefix + id) },
     write(draft: Draft, previousId = draft.id) {
       const key = prefix + draft.id
@@ -82,6 +83,8 @@ export async function recoverDraftAsCopy(draft: Draft, adapter: {
     // At the page limit, create can return 403 before checking for an existing ID.
     if (!error || typeof error !== 'object' || !('status' in error) || (error.status !== 409 && error.status !== 403)) throw error
     const existing = await adapter.find(draft.id).catch(() => { throw error })
+    if (existing.id !== draft.id || existing.public_id !== null || existing.deleted_at !== null ||
+        JSON.stringify(existing.content) !== JSON.stringify(draft.body.content)) throw error
     const { content: _content, ...saved } = existing
     return saved
   }

@@ -11,12 +11,18 @@ const emit = defineEmits<{ copy: [draft: Draft]; toggle: [] }>()
     <button v-if="dismissed" class="btn" @click="emit('toggle')">Show unsaved drafts</button>
     <template v-else>
       <p role="status">{{ showingSaved ? 'This page shows the saved version. ' : '' }}You can keep your unsaved edits as a private copy.</p>
-      <div class="draft-actions">
-        <button v-for="(draft, index) in drafts" :key="draft.id" class="btn" :disabled="copying !== null" @click="emit('copy', draft)">
-          <Copy /> {{ copying === draft.id ? 'Saving copy…' : drafts.length === 1 ? 'Keep as a copy' : 'Keep draft ' + (index + 1) + ' as a copy' }}
-        </button>
-        <button class="btn btn-ghost" :disabled="copying !== null" @click="emit('toggle')">Dismiss</button>
-      </div>
+      <ul class="draft-list">
+        <li v-for="draft in drafts" :key="draft.id">
+          <details>
+            <summary>{{ draft.title.trim() || 'Untitled draft' }}</summary>
+            <p class="draft-preview">{{ draft.body.plain || 'This draft has no plain-text content.' }}</p>
+            <button class="btn" :disabled="copying !== null" @click="emit('copy', draft)">
+              <Copy /> {{ copying === draft.id ? 'Saving copy…' : 'Save private copy' }}
+            </button>
+          </details>
+        </li>
+      </ul>
+      <button class="btn btn-ghost" :disabled="copying !== null" @click="emit('toggle')">Dismiss</button>
       <p v-if="error" class="auth-error" role="alert">{{ error }}</p>
     </template>
   </section>

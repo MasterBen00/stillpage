@@ -91,7 +91,7 @@ test('retry after a lost response returns the existing private copy and preserve
     async create(input) {
       calls++
       if (copies.has(input.id)) throw Object.assign(new Error('Already exists'), { status: 409 })
-      const saved = { ...input, public_id: null }
+      const saved = { ...input, public_id: null, deleted_at: null }
       copies.set(input.id, saved)
       throw new Error('Response lost')
     },
@@ -113,10 +113,25 @@ test('an uncertain copy can be recovered at the page limit, while a fresh draft 
   const adapter = {
     async create() { throw limit },
     async find(id) {
-      if (id === 'copy-a') return { id, title: 'Already copied', content: body('copied').content }
+      if (id === 'copy-a') return { id, title: 'Already copied', content: body('copied').content, public_id: null, deleted_at: null }
       throw missing
     },
   }
   assert.equal((await recoverDraftAsCopy(draft('copy-a', 'copied'), adapter)).id, 'copy-a')
   await assert.rejects(recoverDraftAsCopy(draft('copy-b', 'fresh'), adapter), error => error === limit)
+})
+
+test('an unrelated or shared page cannot satisfy a recovery retry', async () => {
+  const collision = Object.assign(new Error('Already exists'), { status: 409 })
+  const local = draft('copy-a', 'local')
+  for (const existing of [
+    { content: body('different').content, public_id: null, deleted_at: null },
+    { content: local.body.content, public_id: 'public-link', deleted_at: null },
+    { content: local.body.content, public_id: null, deleted_at: 100 },
+  ]) {
+    await assert.rejects(recoverDraftAsCopy(local, {
+      async create() { throw collision },
+      async find() { return { id: local.id, ...existing } },
+    }), error => error === collision)
+  }
 })

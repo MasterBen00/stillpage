@@ -2,6 +2,8 @@ import { computed, reactive } from 'vue'
 import { api, ApiError, setAccountHeader } from './api'
 import type { FullPage, PageMeta, User } from './types'
 
+export { recentIds, rememberVisit } from './recent'
+
 export const store = reactive({
   user: null as User | null,
   pages: {} as Record<string, PageMeta>,
@@ -215,12 +217,4 @@ export async function duplicatePage(id: string): Promise<PageMeta | undefined> {
 
 export function movePage(id: string, parentId: string | null, position: number) {
   void patchPage(id, { parent_id: parentId, position }).catch(() => {})
-}
-
-const recentKey = 'stillpage-recent'
-export function recentIds(): string[] {
-  try { return JSON.parse(localStorage.getItem(recentKey) ?? '[]') as string[] } catch { return [] }
-}
-export function rememberVisit(id: string) {
-  try { localStorage.setItem(recentKey, JSON.stringify([id, ...recentIds().filter(item => item !== id)].slice(0, 12))) } catch { /* optional */ }
 }

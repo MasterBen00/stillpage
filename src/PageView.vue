@@ -48,6 +48,10 @@ function refreshDrafts() {
     (liveDraftId !== null && journal?.inMemory(liveDraftId) === true)
 }
 
+function refreshStoredDrafts(event: StorageEvent) {
+  if (event.storageArea === storage && journal?.ownsKey(event.key)) refreshDrafts()
+}
+
 async function keepDraft(draft: Draft) {
   if (!active() || copying.value !== null) return
   copying.value = draft.id
@@ -124,6 +128,7 @@ async function load() {
 onMounted(() => {
   refreshDrafts()
   window.addEventListener(draftChangeEvent, refreshDrafts)
+  window.addEventListener('storage', refreshStoredDrafts)
   if (meta.value) void load()
 })
 watch(() => meta.value?.title, value => { if (value !== undefined && document.activeElement !== titleEl.value) title.value = value })
@@ -240,6 +245,7 @@ onBeforeUnmount(() => {
   disposed = true
   window.removeEventListener('pagehide', flush)
   window.removeEventListener(draftChangeEvent, refreshDrafts)
+  window.removeEventListener('storage', refreshStoredDrafts)
 })
 
 // ---------- header actions ----------
