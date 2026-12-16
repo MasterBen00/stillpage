@@ -72,6 +72,7 @@ const features = [
           {{ busy ? 'Connecting…' : mode === 'login' ? 'Sign in' : 'Create account' }} <ArrowRight />
         </button>
 
+        <RouterLink class="btn demo-link" to="/demo">Explore a sample project</RouterLink>
         <div class="shared-note">
           <KeyRound />
           <span><strong>Already use Stillnote?</strong> You don't need a new account — sign in here with the same username and password. Accounts made here also work in <a href="https://stillnote.baniamin.com" target="_blank" rel="noopener">Stillnote</a>.</span>
@@ -80,3 +81,7 @@ const features = [
     </section>
   </main>
 </template>
+
+<style scoped>
+.demo-link { width: 100%; margin-top: 12px; min-height: 42px; }
+</style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from './api'
 import AuthScreen from './AuthScreen.vue'
@@ -32,7 +32,9 @@ async function boot() {
   }
 }
 
-onMounted(() => { void boot() })
+watch(isPublic, (isPublicPage) => {
+  if (!isPublicPage && checking.value) void boot()
+}, { immediate: true })
 </script>
 
 <template>
