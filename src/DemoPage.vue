@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import Editor from './editor/Editor.vue'
+import PrintButton from './PrintButton.vue'
 import type { JSONContent } from './types'
 import { coverStyle } from './covers'
 
@@ -22,12 +23,15 @@ const board = ref(true)
 </script>
 
 <template>
-  <main class="page has-cover">
+  <main class="page public-document has-cover">
     <div class="cover" :style="coverStyle('gradient:2')"></div>
     <div class="page-inner">
-      <header class="bar">
+      <header class="bar print-hidden">
         <span>Stillpage · Read-only sample</span>
-        <a class="btn" href="/">Open Stillpage</a>
+        <div class="demo-actions">
+          <PrintButton />
+          <a class="btn" href="/">Open Stillpage</a>
+        </div>
       </header>
       <h1 class="page-title">Offline reading retrospective</h1>
       <p class="caption">Fictional project · Design team</p>
@@ -35,7 +39,7 @@ const board = ref(true)
       <section aria-labelledby="tasks">
         <div class="bar">
           <h2 id="tasks">Next steps</h2>
-          <div role="group" aria-label="Task view">
+          <div class="print-hidden" role="group" aria-label="Task view">
             <button class="btn" :aria-pressed="board" @click="board = true">Board</button>
             <button class="btn" :aria-pressed="!board" @click="board = false">Table</button>
           </div>
@@ -60,6 +64,7 @@ const board = ref(true)
 <style scoped>
 .cover { height: clamp(80px, 16vh, 170px); }
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0; }
+.demo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 header, .caption, small { color: var(--muted); font-size: .88rem; }
 .caption { margin: 10px 0 20px; }
 h2, h3 { margin: 0; }

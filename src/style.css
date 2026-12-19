@@ -366,6 +366,28 @@ a { color: inherit; }
 /* public page */
 .public-foot { margin-top: 64px; color: var(--faint); font-size: .82rem; }
 .public-foot a { color: var(--accent); text-decoration: none; }
+.public-document { padding-bottom: 80px; }
+.public-actions { display: flex; justify-content: flex-end; margin: 12px 0; }
+
+@media print {
+  body:has(.public-document) { background: white; color: black; }
+  .public-document {
+    --text: black;
+    --muted: #333;
+    --faint: #555;
+    --accent: #222;
+    --raised: white;
+    --line: #ccc;
+    min-height: 0;
+    padding: 0;
+    color: black;
+    background: white;
+  }
+  .public-document .print-hidden, .public-document .cover { display: none; }
+  .public-document .page-inner { width: 100%; padding: 0; }
+  .public-document .page-head { padding-top: 0; }
+  .public-document h1, .public-document h2, .public-document h3 { break-after: avoid; }
+}
 
 .mobile-only { display: none; }
 .scrim { display: none; }
