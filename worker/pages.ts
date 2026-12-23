@@ -1,5 +1,6 @@
 import { HttpError, jsonObject, record, response } from './http.ts'
 import type { Env } from './types.ts'
+import { pruneVersions, snapshot, snapshotDue, versionId, withVersions } from './versions.ts'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const bodyLimit = 1_600_000
@@ -181,17 +182,54 @@ export async function updatePage(request: Request, env: Env, userId: string, pag
     if (!Number.isInteger(body.version)) throw new HttpError(400, 'The version is invalid.')
     guard = ' AND version = ?'
   }
-  const row = await env.DB.prepare(`
+  const now = Date.now()
+  const update = env.DB.prepare(`
     UPDATE stillpage_pages SET ${sets.join(', ')}, version = version + 1, updated_at = ?
     WHERE user_id = ? AND id = ?${guard}
     RETURNING ${metaColumns}
-  `).bind(...values, Date.now(), userId, pageId, ...(guard ? [body.version as number] : [])).first<PageRow>()
+  `).bind(...values, now, userId, pageId, ...(guard ? [body.version as number] : []))
+  let row: PageRow | null | undefined
+  if (body.content !== undefined && await snapshotDue(env, userId, pageId, now)) {
+    const version = guard ? body.version as number : undefined
+    const [, saved] = await env.DB.batch<PageRow>([snapshot(env, userId, pageId, now, { version }), update, pruneVersions(env, userId)])
+    row = saved?.results[0]
+  } else row = await update.first<PageRow>()
   if (row) return response({ page: pageJson(row) })
+  return changedElsewhere(env, userId, pageId)
+}
 
+async function changedElsewhere(env: Env, userId: string, pageId: string): Promise<Response> {
   const current = await env.DB.prepare(`SELECT ${metaColumns}, content FROM stillpage_pages WHERE user_id = ? AND id = ?`)
     .bind(userId, pageId).first<PageRow>()
   if (!current) throw new HttpError(404, 'This page does not exist.')
   return response({ error: 'This page changed somewhere else.', page: pageJson(current) }, 409)
+}
+
+/** Puts an earlier body back. The current body becomes a version first, in the same batch. */
+export async function restoreVersion(request: Request, env: Env, userId: string, pageId: string, version: string): Promise<Response> {
+  id(pageId)
+  const source = versionId(version)
+  const body = await jsonObject(request, 256)
+  if (!Number.isInteger(body.version)) throw new HttpError(400, 'The version is invalid.')
+  const base = body.version as number
+  const found = await withVersions(() => env.DB.prepare('SELECT 1 AS found FROM stillpage_versions WHERE user_id = ? AND page_id = ? AND id = ?')
+    .bind(userId, pageId, source).first())
+  if (!found) throw new HttpError(404, 'This version does not exist.')
+
+  const now = Date.now()
+  const [, saved] = await env.DB.batch<PageRow>([
+    snapshot(env, userId, pageId, now, { version: base, force: true }),
+    env.DB.prepare(`
+      UPDATE stillpage_pages SET (content, plain, links) = (
+        SELECT content, plain, links FROM stillpage_versions WHERE user_id = ?1 AND page_id = ?2 AND id = ?3
+      ), version = version + 1, updated_at = ?4
+      WHERE user_id = ?1 AND id = ?2 AND version = ?5
+      RETURNING ${metaColumns}, content
+    `).bind(userId, pageId, source, now, base),
+    pruneVersions(env, userId),
+  ])
+  const row = saved?.results[0]
+  return row ? response({ page: pageJson(row) }) : changedElsewhere(env, userId, pageId)
 }
 
 export async function deletePage(env: Env, userId: string, pageId: string): Promise<Response> {

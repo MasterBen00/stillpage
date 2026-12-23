@@ -1,4 +1,4 @@
-import type { FullPage, PageMeta, User } from './types'
+import type { FullPage, PageMeta, PageVersion, User } from './types'
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public data?: unknown) { super(message) }
@@ -44,6 +44,10 @@ export const api = {
   update: (id: string, patch: Record<string, unknown>) => call<{ page: PageMeta }>('pages/' + id, 'PATCH', patch).then(r => r.page),
   remove: (id: string) => call<void>('pages/' + id, 'DELETE'),
   publish: (id: string, published: boolean) => call<{ page: PageMeta }>(`pages/${id}/publish`, 'POST', { published }).then(r => r.page),
+  versions: (id: string) => call<{ versions: PageVersion[] }>(`pages/${id}/versions`).then(r => r.versions),
+  version: (id: string, versionId: number) => call<{ version: PageVersion & Pick<FullPage, 'content'> }>(`pages/${id}/versions/${versionId}`).then(r => r.version),
+  restoreVersion: (id: string, versionId: number, version: number) =>
+    call<{ page: FullPage }>(`pages/${id}/versions/${versionId}/restore`, 'POST', { version }).then(r => r.page),
   search: (q: string) => call<{ results: { id: string; title: string; icon: string; kind: string; snippet: string }[] }>('search?q=' + encodeURIComponent(q)).then(r => r.results),
   upload: (file: Blob) => call<{ url: string }>('images', 'POST', undefined, file).then(r => r.url),
   publicPage: (id: string) => call<{ page: { title: string; icon: string; cover: string; content: FullPage['content']; updated_at: number } }>('public/' + id).then(r => r.page),

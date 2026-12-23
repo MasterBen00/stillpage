@@ -147,6 +147,23 @@ export function saveContent(id: string, patch: Record<string, unknown>, version?
   }))
 }
 
+/** Restores an earlier body with the same version check as a save. Both outcomes return the stored page. */
+export function restoreContent(id: string, versionId: number, version: number): Promise<{ status: 'saved' | 'conflict'; page: FullPage }> {
+  const account = store.user?.id
+  return enqueue(id, () => tracked(async () => {
+    if (!account || store.user?.id !== account) throw new Error('The signed-in account changed.')
+    let status: 'saved' | 'conflict' = 'saved'
+    const page = await api.restoreVersion(id, versionId, version).catch((error: unknown) => {
+      if (!(error instanceof ApiError) || error.status !== 409) throw error
+      status = 'conflict'
+      return (error.data as { page: FullPage }).page
+    })
+    const { content: _content, ...meta } = page
+    if (store.user?.id === account) store.pages[id] = meta
+    return { status, page }
+  }))
+}
+
 export async function createPage(input: Partial<FullPage> & { plain?: string } = {}): Promise<PageMeta> {
   const id = crypto.randomUUID()
   const siblings = allPages.value.filter(page => page.parent_id === (input.parent_id ?? null))

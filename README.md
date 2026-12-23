@@ -14,6 +14,7 @@ A calm, Notion-style workspace built with Vue 3, Tiptap and TypeScript on one Cl
 - **Databases**: table and board views of the same rows. Properties can be text, number, select, multi-select, date, checkbox or URL. Each view has its own filters and sorts. Drag cards between board columns. Every row opens as a full page with its properties at the top.
 - **Search**: `Ctrl/⌘ + K` searches titles and page text.
 - **Favourites, recent pages and Trash**: trashed pages can be restored or deleted permanently, along with everything inside them.
+- **Version history**: open `⋯` → **Version history** on a page to preview an earlier version or restore it. Stillpage saves one about every 10 minutes while you edit.
 - **Publish to web**: share a read-only link to any page. Viewers don't need an account.
 - **Images**: upload from the slash menu, or paste or drop images into a page. They're stored in R2, up to 5 MB per image and 250 MB per account.
 - **Export** a page as Markdown, or duplicate it (a duplicated database includes its rows).
@@ -38,6 +39,7 @@ Rebuild after UI changes, or run `npm run dev` for the Vite UI with hot reload. 
 - `worker/` holds the API: `auth.ts` (shared with Stillnote, plus a Stillpage cookie), `pages.ts` (pages, databases, rows, publish, search) and `images.ts` (R2 uploads).
 - Every page, database and database row is one row in `stillpage_pages`. A row is a page whose parent is a database, and its property values are in `props`. A database keeps its properties and views in `schema`.
 - Body edits carry the version they're based on. If another tab or device saved newer text, the editor opens the saved version and offers **Keep as a copy** for your unsaved draft. Drafts are available in the same browser and account after a reload. The copy is a new private page.
+- `stillpage_versions` holds earlier page bodies: the newest 20 per page, up to 2 MB per page and 25 MB per account (the oldest go first). A snapshot is written in the same D1 batch as the save. Without migration `0002`, saving still works and Version history says it isn't available yet. Versions are deleted with their page.
 - `src/editor/` holds the Tiptap setup: slash menu, page links, callouts and the drag handle.
 - `src/database/` holds the views. `db.ts` has the filter, sort and type-conversion logic, which is unit-tested.
 

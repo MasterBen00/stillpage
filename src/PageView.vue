@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ChevronRight, Copy, Download, FileText, Globe2, ImagePlus, Link2, MoreHorizontal, RotateCcw, Smile, Star, Table2, Trash2 } from 'lucide-vue-next'
+import { ChevronRight, Copy, Download, FileText, Globe2, History, ImagePlus, Link2, MoreHorizontal, RotateCcw, Smile, Star, Table2, Trash2 } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import { api, ApiError } from './api'
 import { coverStyle, emojis, gradients } from './covers'
@@ -13,12 +13,13 @@ import { bodyConflictAction, createDraftJournal, draftChangeEvent, recoverDraftA
 import type { BodyEdit, Draft } from './draft-recovery'
 import DraftRecovery from './DraftRecovery.vue'
 import Editor from './editor/Editor.vue'
+import HistoryDialog from './HistoryDialog.vue'
 import { download, toMarkdown } from './markdown'
 import Popover from './Popover.vue'
 import TopBar from './TopBar.vue'
 import {
   allPages, ancestors, destroyPage, duplicatePage, errorMessage, isTrashed, notify, pageTitle, patchPage,
-  rememberVisit, restorePage, saveContent, store, trashPage,
+  rememberVisit, restoreContent, restorePage, saveContent, store, trashPage,
 } from './store'
 import { expand } from './tree'
 import type { JSONContent } from './types'
@@ -234,6 +235,41 @@ async function saveBody() {
     }
   }
 }
+// ---------- version history ----------
+const historyOpen = ref(false)
+const restoring = ref(false)
+function openHistory() {
+  popover.value = null
+  flush()
+  historyOpen.value = true
+}
+async function restoreVersion(versionId: number) {
+  if (savingBody || pending || baseVersion === undefined || !active()) return
+  savingBody = true // hold body saves until the restored text is in place
+  restoring.value = true
+  try {
+    let result = await restoreContent(pageId, versionId, baseVersion)
+    // A title or icon edit also moves the version; retry when the body is still the one shown here.
+    if (result.status === 'conflict' && JSON.stringify(result.page.content) === base) {
+      result = await restoreContent(pageId, versionId, result.page.version)
+    }
+    if (!signedIn()) return
+    base = JSON.stringify(result.page.content)
+    baseVersion = result.page.version
+    if (!active()) return
+    content.value = result.page.content
+    editor.value?.setContent(result.page.content)
+    historyOpen.value = false
+    notify(result.status === 'saved' ? 'Version restored' : 'This page changed somewhere else, so nothing was restored. The newer text is shown.')
+  } catch (error) {
+    if (active()) notify(errorMessage(error))
+  } finally {
+    savingBody = false
+    restoring.value = false
+    if (pending) void saveBody()
+  }
+}
+
 function flush() {
   if (titleTimer) saveTitle()
   if (pending) void saveBody()
@@ -426,10 +462,13 @@ async function deleteForever() {
       <button class="menu-item" @click="copyPrivateLink"><Link2 /> Copy link</button>
       <button v-if="!trashed" class="menu-item" @click="duplicate"><Copy /> Duplicate</button>
       <button v-if="meta.kind === 'page'" class="menu-item" @click="exportMarkdown"><Download /> Export as Markdown</button>
+      <button v-if="meta.kind === 'page' && !trashed && content" class="menu-item" @click="openHistory"><History /> Version history</button>
       <template v-if="!trashed">
         <div class="menu-sep"></div>
         <button class="menu-item danger" @click="trash"><Trash2 /> Move to Trash</button>
       </template>
     </Popover>
+
+    <HistoryDialog v-if="historyOpen" :page-id="pageId" :restoring="restoring" :unsaved="dirty" @close="historyOpen = false" @restore="restoreVersion" />
   </article>
 </template>

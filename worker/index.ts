@@ -1,8 +1,9 @@
 import { authenticate, matchingAccount, signedIn, signOut } from './auth.ts'
 import { HttpError, protectOrigin, requireMethod, response } from './http.ts'
 import { serveImage, uploadImage } from './images.ts'
-import { createPage, deletePage, getPage, listPages, publicPage, publishPage, searchPages, updatePage } from './pages.ts'
+import { createPage, deletePage, getPage, listPages, publicPage, publishPage, restoreVersion, searchPages, updatePage } from './pages.ts'
 import type { Env } from './types.ts'
+import { getVersion, listVersions } from './versions.ts'
 export { PasswordHasher } from './password.ts'
 
 async function route(request: Request, url: URL, env: Env): Promise<Response> {
@@ -58,6 +59,20 @@ async function route(request: Request, url: URL, env: Env): Promise<Response> {
   if (parts[1] === 'pages' && parts[3] === 'publish' && parts.length === 4) {
     requireMethod(request, 'POST')
     return publishPage(request, env, account.id, parts[2]!)
+  }
+  if (parts[1] === 'pages' && parts[3] === 'versions') {
+    if (parts.length === 4) {
+      requireMethod(request, 'GET')
+      return listVersions(env, account.id, parts[2]!)
+    }
+    if (parts.length === 5) {
+      requireMethod(request, 'GET')
+      return getVersion(env, account.id, parts[2]!, parts[4]!)
+    }
+    if (parts.length === 6 && parts[5] === 'restore') {
+      requireMethod(request, 'POST')
+      return restoreVersion(request, env, account.id, parts[2]!, parts[4]!)
+    }
   }
   throw new HttpError(404, 'This endpoint is unavailable.')
 }

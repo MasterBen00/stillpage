@@ -34,3 +34,4 @@ export interface PageMeta {
 
 export interface JSONContent { type?: string; attrs?: Record<string, unknown>; content?: JSONContent[]; text?: string; marks?: { type: string; attrs?: Record<string, unknown> }[] }
 export interface FullPage extends PageMeta { content: JSONContent }
+export interface PageVersion { id: number; saved_at: number }
