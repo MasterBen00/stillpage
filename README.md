@@ -61,3 +61,7 @@ First-time setup (already done):
 3. `npm run deploy`, or connect the repository to Cloudflare Workers Builds the same way as Stillnote.
 
 The Worker serves `stillpage.baniamin.com` as a custom domain.
+
+## Licence
+
+The code is open source under the [MIT licence](LICENSE).
